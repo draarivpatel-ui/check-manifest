@@ -1681,6 +1681,56 @@ class TestCheckManifest(unittest.TestCase):
         finally:
             rmtree(sdist_dir)
 
+    def test_relative_sdist(self):
+        # The path is relative to where the user is, not to the source tree.
+        from check_manifest import build_sdist, check_manifest, get_one_file_in
+        self._create_repo_with_code()
+        build_sdist('dist')
+        sdist = get_one_file_in('dist')
+        subdir = os.path.basename(self.tmpdir)
+        os.chdir(os.pardir)
+        self.assertTrue(check_manifest(subdir, sdist=os.path.join(subdir, sdist)),
+                        sys.stderr.getvalue())
+
+    def test_outdated_sdist(self):
+        from check_manifest import build_sdist, check_manifest, get_one_file_in
+        self._create_repo_with_code()
+        build_sdist('dist')
+        sdist = get_one_file_in('dist')
+        self._add_to_vcs('setup.py', (
+            "from setuptools import setup\n"
+            "setup(name='sample', py_modules=['sample', 'extra'])\n"))
+        self._add_to_vcs('extra.py')
+        self.assertFalse(check_manifest(sdist=sdist))
+        self.assertIn("missing from sdist:\n  extra.py", sys.stderr.getvalue())
+        self.assertNotIn("suggested MANIFEST.in rules", sys.stdout.getvalue())
+
+    def test_broken_sdist(self):
+        from check_manifest import Failure, check_manifest
+        self._create_repo_with_code()
+        for name in 'broken-1.0.tar.gz', 'broken-1.0.zip':
+            with open(name, 'w') as f:
+                f.write('not an archive')
+            with self.assertRaises(Failure) as cm:
+                check_manifest(sdist=name)
+            self.assertIn('Could not read ' + name, str(cm.exception))
+
+    def test_damaged_sdist(self):
+        from check_manifest import Failure, check_manifest
+        self._create_repo_with_code()
+        name = 'damaged-1.0.zip'
+        with zipfile.ZipFile(name, 'w') as zf:
+            zf.writestr('damaged-1.0/sample.py', '')
+        with open(name, 'rb') as f:
+            data = bytearray(f.read())
+        # a zip version that does not exist is a NotImplementedError
+        data[data.index(b'PK\1\2') + 6] = 200
+        with open(name, 'wb') as f:
+            f.write(data)
+        with self.assertRaises(Failure) as cm:
+            check_manifest(sdist=name)
+        self.assertIn('Could not read ' + name, str(cm.exception))
+
     def test_missing_sdist(self):
         from check_manifest import Failure, check_manifest
         self._create_repo_with_code()

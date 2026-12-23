@@ -7,6 +7,7 @@ Changelog
 
 - Add Python 3.15 support.
 - Drop Python 3.8 and 3.9 support.
+- Add ``--sdist path`` to check an existing sdist.
 
 
 0.51 (2025-10-15)

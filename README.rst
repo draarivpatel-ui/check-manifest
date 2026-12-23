@@ -46,7 +46,7 @@ Command-line reference
 
     $ check-manifest --help
     usage: check-manifest [-h] [--version] [-v] [-c] [-u] [-p PYTHON]
-                          [--ignore patterns]
+                          [--ignore patterns] [--sdist path]
                           [source_tree]
 
     Check a Python MANIFEST.in file for completeness

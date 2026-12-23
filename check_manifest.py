@@ -362,16 +362,23 @@ def get_archive_file_list(archive_filename: str) -> list[str]:
     Supports .tar.gz and .zip.
     """
     filelist: Iterable[str]
-    if archive_filename.endswith('.zip'):
-        with zipfile.ZipFile(archive_filename) as zf:
-            filelist = zf.namelist()
-    elif archive_filename.endswith(('.tar.gz', '.tar.bz2', '.tar')):
-        with tarfile.open(archive_filename) as tf:
-            # XXX: is unicodify() necessary now that Py2 is no longer supported?
-            filelist = map(unicodify, tf.getnames())
-    else:
-        raise Failure('Unrecognized archive type: %s'
-                      % os.path.basename(archive_filename))
+    try:
+        if archive_filename.endswith('.zip'):
+            with zipfile.ZipFile(archive_filename) as zf:
+                filelist = zf.namelist()
+        elif archive_filename.endswith(('.tar.gz', '.tar.bz2', '.tar')):
+            with tarfile.open(archive_filename) as tf:
+                # XXX: is unicodify() necessary now that Py2 is no longer supported?
+                filelist = map(unicodify, tf.getnames())
+        else:
+            raise Failure('Unrecognized archive type: %s'
+                          % os.path.basename(archive_filename))
+    except Failure:
+        raise
+    except Exception as e:
+        # zipfile and tarfile raise many different errors for a damaged archive
+        raise Failure('Could not read %s: %s'
+                      % (os.path.basename(archive_filename), e))
     return canonical_file_list(filelist)
 
 
@@ -1015,6 +1022,8 @@ def check_manifest(
     all_ok = True
     if os.path.sep in python:
         python = os.path.abspath(python)
+    if sdist is not None:
+        sdist_path = os.path.abspath(sdist)
     with cd(source_tree):
         if not is_package():
             raise Failure(
@@ -1038,7 +1047,7 @@ def check_manifest(
                 sdist_filename = get_one_file_in(tempdir)
             else:
                 ui.info_begin("using an sdist")
-                sdist_filename = os.path.abspath(sdist)
+                sdist_filename = sdist_path
                 if not os.path.isfile(sdist_filename):
                     raise Failure('Sdist not found: %s' % sdist)
             ui.info_continue(": %s" % os.path.basename(sdist_filename))
@@ -1072,12 +1081,18 @@ def check_manifest(
                     ui.info_continue(": %d files and directories" % len(clean_sdist_files))
         missing_from_manifest = set(source_files) - set(clean_sdist_files)
         missing_from_VCS = set(sdist_files + clean_sdist_files) - set(source_files)
-        if not missing_from_manifest and not missing_from_VCS:
+        missing_from_sdist = missing_from_manifest
+        if sdist is not None:
+            # An existing sdist can be out of date, and no MANIFEST.in rule
+            # would fix that, so these files get no suggestions.
+            missing_from_sdist = missing_from_manifest | (
+                set(source_files) - set(sdist_files))
+        if not missing_from_sdist and not missing_from_VCS:
             ui.info("lists of files in version control and sdist match")
         else:
             ui.error(
                 "lists of files in version control and sdist do not match!\n%s"
-                % format_missing(missing_from_VCS, missing_from_manifest, "VCS", "sdist"))
+                % format_missing(missing_from_VCS, missing_from_sdist, "VCS", "sdist"))
             suggestions, unknowns = find_suggestions(missing_from_manifest)
             user_asked_for_help = update or (create and not
                                                 os.path.exists('MANIFEST.in'))
